@@ -35,7 +35,7 @@ const AUTH_ERRORS: Array<[RegExp, string]> = [
   [/invalid login credentials/i, 'Имэйл эсвэл нууц үг тохирохгүй байна.'],
   [
     /email not confirmed/i,
-    'Бүртгэл баталгаажаагүй байна. Supabase → Authentication → Email → "Confirm email" унтраалтыг шалгаад дахин бүртгүүлнэ үү.',
+    'Бүртгэл баталгаажаагүй байна. Supabase → Authentication → Email → "Confirm email" унтраалтыг шалгааад дахин бүртгүүлнэ үү.',
   ],
   [/user already registered|already been registered/i, 'Энэ имэйлээр бүртгэл үүссэн байна.'],
   [/password should be at least/i, 'Нууц үг дор хаяж 6 тэмдэгттэй байх ёстой.'],
@@ -262,8 +262,19 @@ export async function updateWishlist(profileId: string, wishlist: string): Promi
 
 export async function setMemberStatus(id: string, status: UserStatus): Promise<void> {
   ensureConfigured();
-  const { error } = await supabase.from('profiles').update({ status }).eq('id', id);
+  // select('id') нь сервер үнэхээр мөр өөрчилсөн эсэхийг буцаана.
+  // RLS өөрчлөлтийг хаавал 0 мөр буцаж, хэрэглэгч алдааг шууд харна.
+  const { data, error } = await supabase
+    .from('profiles')
+    .update({ status })
+    .eq('id', id)
+    .select('id');
   if (error) throw new Error(errorText(error));
+  if (!data || data.length === 0) {
+    throw new Error(
+      'Сервер өөрчлөлтийг хүлээж аваагүй. Таны бүртгэлд зохион байгуулагчийн эрх байхгүй байна (RLS).',
+    );
+  }
 }
 
 export async function deleteMember(id: string): Promise<void> {
