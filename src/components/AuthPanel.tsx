@@ -8,6 +8,9 @@ interface AuthPanelProps {
 
 type Tab = 'register' | 'login';
 
+// Sign code талбар том, тод байх ёстой: хэрэглэгч үсэг бүрийг амархан уншина.
+const SIGN_CODE_FIELD = 'field font-mono uppercase text-center text-lg md:text-xl tracking-[0.28em] py-3.5';
+
 export function AuthPanel({ onAuthenticated }: AuthPanelProps) {
   const [tab, setTab] = useState<Tab>('register');
 
@@ -123,15 +126,19 @@ function RegisterForm({
       <div>
         <label className="label">Sign code *</label>
         <input
-          className="field font-mono tracking-widest uppercase"
+          className={SIGN_CODE_FIELD}
           value={signCode}
           onChange={(e) => setSignCode(e.target.value.toUpperCase())}
-          placeholder="Жишээ: 0001BH"
+          placeholder="0000AA"
           maxLength={12}
+          autoCapitalize="characters"
+          autoCorrect="off"
+          spellCheck={false}
+          autoComplete="off"
           required
         />
-        <p className="text-xs text-slate-500 mt-1.5">
-          Sign code-оор нэвтэрнэ. Санаж үлдэхээр сонгоорой.
+        <p className="text-xs text-slate-500 mt-2 leading-relaxed">
+          Sign code-оор нэвтэрнэ. Том үсэг, тоо холилцож болно (жишээ: 0001BH). Санаж үлдэхээр сонгоорой.
         </p>
       </div>
       <div>
@@ -212,10 +219,14 @@ function LoginForm({ onAuthenticated }: { onAuthenticated: () => Promise<void> |
       <div>
         <label className="label">Sign code</label>
         <input
-          className="field font-mono tracking-widest uppercase"
+          className={SIGN_CODE_FIELD}
           value={signCode}
           onChange={(e) => setSignCode(e.target.value.toUpperCase())}
-          placeholder="0001BH"
+          placeholder="0000AA"
+          maxLength={12}
+          autoCapitalize="characters"
+          autoCorrect="off"
+          spellCheck={false}
           autoComplete="username"
           required
         />

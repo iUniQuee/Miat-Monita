@@ -46,7 +46,7 @@ export const STATUS_LABELS: Record<UserStatus, string> = {
 };
 
 export const ADMIN_PIN = '0494';
-export const ADMIN_SIGN_CODE = '1804MB';
+export const ADMIN_SIGN_CODE = 'MIAT2026';
 
 export const DROP_OFF = {
   title: 'Ажлын гацуур модны доор',
