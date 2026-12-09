@@ -35,7 +35,7 @@ const AUTH_ERRORS: Array<[RegExp, string]> = [
   [/invalid login credentials/i, 'Имэйл эсвэл нууц үг тохирохгүй байна.'],
   [
     /email not confirmed/i,
-    'Бүртгэл баталгаажаагүй байна. Supabase → Authentication → Email → "Confirm email" унтраалтыг шалгааад дахин бүртгүүлнэ үү.',
+    'Бүртгэл баталгаажаагүй байна. Supabase → Authentication → Email → "Confirm email" унтраалтыг шалгаад дахин бүртгүүлнэ үү.',
   ],
   [/user already registered|already been registered/i, 'Энэ имэйлээр бүртгэл үүссэн байна.'],
   [/password should be at least/i, 'Нууц үг дор хаяж 6 тэмдэгттэй байх ёстой.'],
