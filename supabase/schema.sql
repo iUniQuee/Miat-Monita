@@ -41,7 +41,7 @@ create table if not exists public.assignments (
 
 -- 2. Туслах функцууд -----------------------------------------
 
--- Зохион байгуулагч эсэх (sign code = MIAT2026).
+-- Зохион байгуулагч эсэх (sign code = 1804MB).
 -- security definer тул RLS-ийн recursive шалгалт үүсэхгүй.
 create or replace function public.is_admin()
 returns boolean
@@ -54,7 +54,7 @@ as $$
     select 1
     from public.profiles p
     where p.user_id = auth.uid()
-      and p.sign_code = 'MIAT2026'
+      and p.sign_code = '1804MB'
   );
 $$;
 
@@ -96,7 +96,7 @@ begin
     v_sign_code,
     v_phone,
     coalesce(new.raw_user_meta_data ->> 'wishlist', ''),
-    case when v_sign_code = 'MIAT2026' then 'approved' else 'pending' end
+    case when v_sign_code = '1804MB' then 'approved' else 'pending' end
   );
 
   return new;

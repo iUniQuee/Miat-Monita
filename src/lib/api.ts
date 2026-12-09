@@ -257,7 +257,7 @@ export async function updateWishlist(profileId: string, wishlist: string): Promi
 }
 
 /* ------------------------------------------------------------
- * Admin actions (RLS: зөвхөн sign code MIAT2026)
+ * Admin actions (RLS: зөвхөн sign code 1804MB)
  * ---------------------------------------------------------- */
 
 export async function setMemberStatus(id: string, status: UserStatus): Promise<void> {
