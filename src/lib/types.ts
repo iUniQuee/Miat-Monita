@@ -30,6 +30,19 @@ export interface MonitaRecipient {
   wishlist: string;
 }
 
+export type CodeRequestStatus = 'pending' | 'issued' | 'used' | 'expired';
+
+/** Гишүүний "кодоо мартсан" хүсэлт (public.code_requests). */
+export interface CodeRequest {
+  id: string;
+  profileId: string;
+  signCode: string;
+  status: CodeRequestStatus;
+  attempts: number;
+  expiresAt: number | null;
+  createdAt: number;
+}
+
 export type Panel = 'home' | 'auth' | 'dashboard' | 'admin';
 
 export const EMPTY_DATES: EventDates = {
@@ -44,6 +57,16 @@ export const STATUS_LABELS: Record<UserStatus, string> = {
   approved: 'Зөвшөөрсөн',
   rejected: 'Татгалзсан',
 };
+
+export const CODE_REQUEST_STATUS_LABELS: Record<CodeRequestStatus, string> = {
+  pending: 'Хүлээгдэж буй',
+  issued: 'Код үүссэн',
+  used: 'Ашиглагдсан',
+  expired: 'Хүчингүй',
+};
+
+export const ONE_TIME_CODE_TTL_HOURS = 24;
+export const ONE_TIME_CODE_MAX_ATTEMPTS = 5;
 
 export const ADMIN_PIN = '0494';
 export const ADMIN_SIGN_CODE = '1804MB';
