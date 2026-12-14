@@ -1,6 +1,15 @@
 import { useState } from 'react';
-import { AlertCircle, Loader2, LogIn, UserPlus } from 'lucide-react';
-import { errorText, signInUser, signUpUser } from '@/lib/api';
+import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle2,
+  KeyRound,
+  Loader2,
+  LogIn,
+  Send,
+  UserPlus,
+} from 'lucide-react';
+import { errorText, redeemOneTimeCode, requestCodeReset, signInUser, signUpUser } from '@/lib/api';
 
 interface AuthPanelProps {
   onAuthenticated: () => Promise<void> | void;
@@ -195,6 +204,7 @@ function RegisterForm({
 }
 
 function LoginForm({ onAuthenticated }: { onAuthenticated: () => Promise<void> | void }) {
+  const [step, setStep] = useState<'login' | 'forgot' | 'otp'>('login');
   const [signCode, setSignCode] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -213,6 +223,37 @@ function LoginForm({ onAuthenticated }: { onAuthenticated: () => Promise<void> |
       setBusy(false);
     }
   };
+
+  if (step === 'forgot') {
+    return (
+      <ForgotForm
+        initialCode={signCode}
+        onBack={() => {
+          setError(null);
+          setStep('login');
+        }}
+        onContinue={(code) => {
+          setSignCode(code);
+          setError(null);
+          setStep('otp');
+        }}
+      />
+    );
+  }
+
+  if (step === 'otp') {
+    return (
+      <OneTimeCodeForm
+        signCode={signCode}
+        onSignCodeChange={setSignCode}
+        onBack={() => {
+          setError(null);
+          setStep('forgot');
+        }}
+        onAuthenticated={onAuthenticated}
+      />
+    );
+  }
 
   return (
     <form onSubmit={submit} className="space-y-4">
@@ -254,6 +295,280 @@ function LoginForm({ onAuthenticated }: { onAuthenticated: () => Promise<void> |
       <button type="submit" className="btn-gold w-full" disabled={busy}>
         {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <LogIn className="h-5 w-5" />}
         Нэвтрэх
+      </button>
+
+      <button
+        type="button"
+        onClick={() => {
+          setError(null);
+          setStep('forgot');
+        }}
+        className="w-full text-sm font-semibold text-slate-400 hover:text-gold-300 underline underline-offset-4"
+      >
+        Кодоо мартсан уу?
+      </button>
+    </form>
+  );
+}
+
+/**
+ * 1-р алхам: гишүүн sign code-оо бичээд хүсэлт илгээнэ.
+ * Хүсэлт code_requests хүснэгтэд pending төлвөөр орно.
+ */
+function ForgotForm({
+  initialCode,
+  onBack,
+  onContinue,
+}: {
+  initialCode: string;
+  onBack: () => void;
+  onContinue: (signCode: string) => void;
+}) {
+  const [signCode, setSignCode] = useState(initialCode);
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    const code = signCode.trim().toUpperCase();
+    if (code.length < 4) {
+      setError('Sign code дор хаяж 4 тэмдэгттэй байх ёстой.');
+      return;
+    }
+
+    setBusy(true);
+    try {
+      await requestCodeReset(code);
+      setSent(true);
+    } catch (err) {
+      setError(errorText(err, 'Хүсэлт илгээж чадсангүй.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (sent) {
+    return (
+      <div className="space-y-4">
+        <div className="flex items-start gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300">
+          <CheckCircle2 className="h-5 w-5 mt-0.5 shrink-0" />
+          <span>
+            Хүсэлт админд очлоо. Зохион байгуулагч таньд нэг удаагийн код хэлнэ. Код 24 цаг хүчинтэй,
+            зөвхөн нэг удаа ашиглагдана.
+          </span>
+        </div>
+        <button type="button" className="btn-gold w-full" onClick={() => onContinue(signCode.trim().toUpperCase())}>
+          <KeyRound className="h-5 w-5" />
+          Нэг удаагийн кодоор нэвтрэх
+        </button>
+        <button
+          type="button"
+          onClick={onBack}
+          className="inline-flex w-full items-center justify-center gap-2 text-sm text-slate-400 hover:text-slate-200 underline underline-offset-4"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Буцах
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-4">
+      <div>
+        <h2 className="font-display text-lg font-bold text-white flex items-center gap-2">
+          <KeyRound className="h-5 w-5 text-gold-300" />
+          Кодоо мартсан
+        </h2>
+        <p className="text-sm text-slate-400 mt-1.5 leading-relaxed">
+          Sign code-оо бичээд хүсэлт илгээнэ. Зохион байгуулагч хүсэлтийг харж, нэг удаагийн код үүсгэнэ.
+        </p>
+      </div>
+
+      <div>
+        <label className="label">Sign code</label>
+        <input
+          className={SIGN_CODE_FIELD}
+          value={signCode}
+          onChange={(e) => setSignCode(e.target.value.toUpperCase())}
+          placeholder="0000AA"
+          maxLength={12}
+          autoCapitalize="characters"
+          autoCorrect="off"
+          spellCheck={false}
+          autoComplete="username"
+          autoFocus
+          required
+        />
+      </div>
+
+      {error && (
+        <div className="flex items-start gap-2 rounded-xl border border-festive-500/30 bg-festive-500/10 px-4 py-3 text-sm text-festive-400">
+          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+          {error}
+        </div>
+      )}
+
+      <button type="submit" className="btn-gold w-full" disabled={busy}>
+        {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <Send className="h-5 w-5" />}
+        Хүсэлт илгээх
+      </button>
+      <button
+        type="button"
+        onClick={onBack}
+        className="inline-flex w-full items-center justify-center gap-2 text-sm text-slate-400 hover:text-slate-200 underline underline-offset-4"
+      >
+        <ArrowLeft className="h-4 w-4" />
+        Буцах
+      </button>
+    </form>
+  );
+}
+
+/**
+ * 2-р алхам: sign code + нэг удаагийн код + шинэ нууц үг.
+ * Зөв бол код used болж, нууц үг солигдоод гишүүн шууд нэвтэрнэ.
+ */
+function OneTimeCodeForm({
+  signCode,
+  onSignCodeChange,
+  onBack,
+  onAuthenticated,
+}: {
+  signCode: string;
+  onSignCodeChange: (value: string) => void;
+  onBack: () => void;
+  onAuthenticated: () => Promise<void> | void;
+}) {
+  const [otp, setOtp] = useState('');
+  const [password, setPassword] = useState('');
+  const [repeat, setRepeat] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    if (signCode.trim().length < 4) {
+      setError('Sign code дор хаяж 4 тэмдэгттэй байх ёстой.');
+      return;
+    }
+    if (otp.trim().length === 0) {
+      setError('Нэг удаагийн код оруулна уу.');
+      return;
+    }
+    if (password.length < 6) {
+      setError('Нууц үг дор хаяж 6 тэмдэгттэй байх ёстой.');
+      return;
+    }
+    if (password !== repeat) {
+      setError('Нууц үг хоёр утга ижил байх ёстой.');
+      return;
+    }
+
+    setBusy(true);
+    try {
+      await redeemOneTimeCode(signCode, otp, password);
+      await onAuthenticated();
+    } catch (err) {
+      setError(errorText(err, 'Нэвтрэх боломжгүй байна.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} className="space-y-4">
+      <div>
+        <h2 className="font-display text-lg font-bold text-white flex items-center gap-2">
+          <KeyRound className="h-5 w-5 text-gold-300" />
+          Нэг удаагийн кодоор нэвтрэх
+        </h2>
+        <p className="text-sm text-slate-400 mt-1.5 leading-relaxed">
+          Зохион байгуулагчийн хэлсэн кодоо бичээд, шинэ нууц үгээ тавина.
+        </p>
+      </div>
+
+      <div>
+        <label className="label">Sign code</label>
+        <input
+          className={SIGN_CODE_FIELD}
+          value={signCode}
+          onChange={(e) => onSignCodeChange(e.target.value.toUpperCase())}
+          placeholder="0000AA"
+          maxLength={12}
+          autoCapitalize="characters"
+          autoCorrect="off"
+          spellCheck={false}
+          autoComplete="username"
+          required
+        />
+      </div>
+
+      <div>
+        <label className="label">Нэг удаагийн код</label>
+        <input
+          className="field font-mono uppercase text-center text-lg tracking-[0.3em] tabular-nums"
+          value={otp}
+          onChange={(e) => setOtp(e.target.value.toUpperCase().slice(0, 12))}
+          placeholder="XXXXXXXX"
+          maxLength={12}
+          autoCapitalize="characters"
+          autoCorrect="off"
+          spellCheck={false}
+          autoComplete="one-time-code"
+          required
+        />
+      </div>
+
+      <div>
+        <label className="label">Шинэ нууц үг</label>
+        <input
+          className="field"
+          type="password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          placeholder="Дор хаяж 6 тэмдэгт"
+          autoComplete="new-password"
+          required
+        />
+      </div>
+
+      <div>
+        <label className="label">Шинэ нууц үг (давтах)</label>
+        <input
+          className="field"
+          type="password"
+          value={repeat}
+          onChange={(e) => setRepeat(e.target.value)}
+          placeholder="••••••"
+          autoComplete="new-password"
+          required
+        />
+      </div>
+
+      {error && (
+        <div className="flex items-start gap-2 rounded-xl border border-festive-500/30 bg-festive-500/10 px-4 py-3 text-sm text-festive-400">
+          <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+          {error}
+        </div>
+      )}
+
+      <button type="submit" className="btn-gold w-full" disabled={busy}>
+        {busy ? <Loader2 className="h-5 w-5 animate-spin" /> : <KeyRound className="h-5 w-5" />}
+        Нэвтрэх
+      </button>
+      <button
+        type="button"
+        onClick={onBack}
+        className="inline-flex w-full items-center justify-center gap-2 text-sm text-slate-400 hover:text-slate-200 underline underline-offset-4"
+      >
+        <ArrowLeft className="h-4 w-4" />
+        Буцах
       </button>
     </form>
   );
