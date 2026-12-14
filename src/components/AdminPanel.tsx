@@ -1,15 +1,19 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CalendarDays,
   Check,
   ClipboardCheck,
   Clock,
+  Copy,
   FlaskConical,
+  Inbox,
+  KeyRound,
   Loader2,
   Lock,
   LogOut,
   PartyPopper,
+  Pencil,
   Save,
   ShieldCheck,
   Shuffle,
@@ -22,15 +26,23 @@ import {
   clearDraw,
   deleteMember,
   errorText,
+  fetchCodeRequests,
+  issueOneTimeCode,
   runDraw,
   saveDates,
   setMemberStatus,
+  updateMemberSignCode,
 } from '@/lib/api';
 import { dateOrTba } from '@/lib/format';
 import {
   ADMIN_PIN,
   ADMIN_SIGN_CODE,
+  CODE_REQUEST_STATUS_LABELS,
+  ONE_TIME_CODE_MAX_ATTEMPTS,
+  ONE_TIME_CODE_TTL_HOURS,
   STATUS_LABELS,
+  type CodeRequest,
+  type CodeRequestStatus,
   type EventDates,
   type Member,
   type UserStatus,
@@ -54,6 +66,7 @@ export function AdminPanel({
   adminMember,
 }: AdminPanelProps) {
   const [unlocked, setUnlocked] = useState(adminMember?.signCode.toUpperCase() === ADMIN_SIGN_CODE);
+  const isAdmin = adminMember?.signCode.toUpperCase() === ADMIN_SIGN_CODE;
 
   if (!unlocked) {
     return <PinGate onUnlock={() => setUnlocked(true)} onExit={onExit} />;
@@ -86,7 +99,13 @@ export function AdminPanel({
       )}
 
       <div className="space-y-6">
-        <ApprovalSection members={members} onRefresh={onRefresh} />
+        <ApprovalSection
+          members={members}
+          onRefresh={onRefresh}
+          isAdmin={isAdmin}
+          adminId={adminMember?.id ?? null}
+        />
+        {isAdmin && <CodeRequestsSection members={members} />}
         <DatesSection dates={dates} onRefresh={onRefresh} />
         <DrawSection members={members} drawDone={drawDone} onRefresh={onRefresh} />
       </div>
@@ -145,13 +164,48 @@ function PinGate({ onUnlock, onExit }: { onUnlock: () => void; onExit: () => voi
 function ApprovalSection({
   members,
   onRefresh,
+  isAdmin,
+  adminId,
 }: {
   members: Member[];
   onRefresh: () => Promise<void>;
+  isAdmin: boolean;
+  adminId: string | null;
 }) {
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [editId, setEditId] = useState<string | null>(null);
+  const [draftCode, setDraftCode] = useState('');
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const startEdit = (member: Member) => {
+    setConfirmId(null);
+    setEditId(member.id);
+    setDraftCode(member.signCode);
+    setError(null);
+    setNotice(null);
+  };
+
+  const saveCode = async (member: Member) => {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const code = await updateMemberSignCode(member.id, draftCode, member.signCode);
+      await onRefresh();
+      setEditId(null);
+      setNotice(
+        member.userId
+          ? `Sign code ${code} болж хадгалагдлаа. Анхаар: гишүүн шинэ кодоор нэвтрэхийн тулд нэвтрэлтийн имэйлийг серверт ч шинэчлэх шаардлагатай.`
+          : `Sign code ${code} болж хадгалагдлаа.`,
+      );
+    } catch (err) {
+      setError(errorText(err, 'Sign code хадгалж чадсангүй.'));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const act = async (action: () => Promise<void>) => {
     setBusy(true);
@@ -209,6 +263,13 @@ function ApprovalSection({
         </div>
       )}
 
+      {notice && (
+        <div className="mb-4 flex items-start gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300">
+          <Check className="h-4 w-4 mt-0.5 shrink-0" />
+          {notice}
+        </div>
+      )}
+
       {sorted.length === 0 ? (
         <p className="text-sm text-slate-400 bg-white/[0.03] rounded-2xl border border-white/5 p-6 text-center">
           Одоогоор бүртгэл байхгүй байна.
@@ -223,10 +284,72 @@ function ApprovalSection({
                     <span className="font-bold text-white">{m.fullName}</span>
                     <span className={`badge border ${statusStyle[m.status]}`}>{STATUS_LABELS[m.status]}</span>
                   </div>
-                  <div className="text-sm text-slate-400 mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
-                    <span className="font-mono font-bold text-gold-300">{m.signCode}</span>
-                    {m.phone && <span className="tabular-nums">{m.phone}</span>}
-                  </div>
+                  {editId === m.id ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void saveCode(m);
+                      }}
+                      className="mt-2"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          className="field font-mono uppercase text-center tracking-[0.2em] !py-2 text-sm w-40"
+                          value={draftCode}
+                          onChange={(e) => setDraftCode(e.target.value.toUpperCase().slice(0, 12))}
+                          maxLength={12}
+                          placeholder="112233"
+                          autoCapitalize="characters"
+                          autoCorrect="off"
+                          spellCheck={false}
+                          autoComplete="off"
+                          autoFocus
+                          disabled={busy}
+                        />
+                        <button type="submit" className="btn-gold !px-3 !py-2 text-xs" disabled={busy}>
+                          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+                          Хадгалах
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditId(null);
+                            setError(null);
+                          }}
+                          className="btn-ghost !px-3 !py-2 text-xs"
+                          disabled={busy}
+                        >
+                          <X className="h-4 w-4" />
+                          Болих
+                        </button>
+                      </div>
+                      <p className="text-xs text-slate-500 mt-1.5">
+                        4-12 тэмдэгт, латин үсэг ба тоо. Админ код болон PIN-ийг хориглоно.
+                      </p>
+                      {m.userId && (
+                        <p className="text-xs text-gold-300 mt-1">
+                          Анхаар: нэвтрэлтийн имэйл хуучин кодоос үүссэн. Шинэ кодоор нэвтрэхийн тулд
+                          серверт имэйлийг ч шинэчлэх шаардлагатай.
+                        </p>
+                      )}
+                    </form>
+                  ) : (
+                    <div className="text-sm text-slate-400 mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1">
+                      <span className="font-mono font-bold text-gold-300">{m.signCode}</span>
+                      {m.phone && <span className="tabular-nums">{m.phone}</span>}
+                      {isAdmin && m.id !== adminId && (
+                        <button
+                          type="button"
+                          onClick={() => startEdit(m)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2 py-0.5 text-xs font-semibold text-slate-300 hover:text-white hover:bg-white/5"
+                          disabled={busy}
+                        >
+                          <Pencil className="h-3 w-3" />
+                          Засах
+                        </button>
+                      )}
+                    </div>
+                  )}
                   {m.wishlist && (
                     <p className="text-xs text-slate-500 mt-1.5 truncate max-w-md">Хүсэл: {m.wishlist}</p>
                   )}
@@ -452,6 +575,216 @@ function DrawSection({
           <Shuffle className="h-4 w-4" />
           Сугалаа эхлүүлэх
         </button>
+      )}
+    </div>
+  );
+}
+
+function formatShortDateTime(ts: number): string {
+  const d = new Date(ts);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/**
+ * "Кодоо мартсан" хүсэлтүүд. Зөвхөн админ харна (RLS: is_admin()).
+ * Кодыг браузер дээр үүсгэж, сервер зөвхөн bcrypt хэш хадгална.
+ */
+function CodeRequestsSection({ members }: { members: Member[] }) {
+  const [requests, setRequests] = useState<CodeRequest[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [issued, setIssued] = useState<{ id: string; code: string; expiresAt: number } | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const rows = await fetchCodeRequests();
+      setRequests(rows);
+      setError(null);
+    } catch (err) {
+      setError(errorText(err, 'Хүсэлтүүдийг уншиж чадсангүй.'));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const create = async (request: CodeRequest) => {
+    setBusyId(request.id);
+    setError(null);
+    setCopied(false);
+    try {
+      const result = await issueOneTimeCode(request.id);
+      setIssued({ id: request.id, ...result });
+      await load();
+    } catch (err) {
+      setError(errorText(err, 'Код үүсгэж чадсангүй.'));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const copy = async () => {
+    if (!issued) return;
+    try {
+      await navigator.clipboard.writeText(issued.code);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  const nameFor = (signCode: string) =>
+    members.find((m) => m.signCode.toUpperCase() === signCode.toUpperCase())?.fullName ?? '—';
+
+  const active = requests.filter((r) => r.status === 'pending' || r.status === 'issued');
+  const history = requests.filter((r) => r.status === 'used' || r.status === 'expired').slice(0, 10);
+
+  const statusStyle: Record<CodeRequestStatus, string> = {
+    pending: 'bg-gold-500/15 text-gold-300 border-gold-500/30',
+    issued: 'bg-skyx-500/15 text-skyx-300 border-skyx-500/25',
+    used: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+    expired: 'bg-white/5 text-slate-400 border-white/10',
+  };
+
+  return (
+    <div className="glass-strong p-6 md:p-7">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+        <h2 className="font-display text-lg font-bold text-white flex items-center gap-2">
+          <Inbox className="h-5 w-5 text-festive-400" />
+          Хүсэлтүүд
+          {active.length > 0 && (
+            <span className="badge bg-festive-500/20 text-festive-400 border border-festive-500/30">
+              {active.length} хүлээгдэж буй
+            </span>
+          )}
+        </h2>
+        <button
+          type="button"
+          onClick={() => void load()}
+          className="btn-ghost !px-3.5 !py-2 text-xs"
+          disabled={loading}
+        >
+          {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshIcon />}
+          Шинэчлэх
+        </button>
+      </div>
+
+      <p className="text-sm text-slate-400 leading-relaxed mb-4">
+        Гишүүн нэвтрэх кодоо мартсан үед энд хүсэлт ирнэ. "Код үүсгэх" дарж нэг удаагийн код үүсгэнэ.
+        Код {ONE_TIME_CODE_TTL_HOURS} цаг хүчинтэй, зөвхөн нэг удаа ашиглагдана. Кодыг гишүүнд
+        сайтаас гадуур хэлнэ.
+      </p>
+
+      {error && (
+        <div className="mb-4 flex items-start gap-2 rounded-xl border border-festive-500/30 bg-festive-500/10 px-4 py-3 text-sm text-festive-400">
+          <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
+          {error}
+        </div>
+      )}
+
+      {issued && (
+        <div className="mb-4 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-emerald-300 mb-1">
+                Нэг удаагийн код — зөвхөн одоо харагдана
+              </p>
+              <p className="font-mono text-2xl md:text-3xl font-bold tracking-[0.3em] text-white break-all">
+                {issued.code}
+              </p>
+              <p className="text-xs text-emerald-300/80 mt-1">
+                Хүчинтэй: {formatShortDateTime(issued.expiresAt)} хүртэл · Нэг удаа
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={() => void copy()} className="btn-ghost !px-3 !py-2 text-xs">
+                <Copy className="h-4 w-4" />
+                {copied ? 'Хуулагдлаа' : 'Хуулах'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIssued(null);
+                  setCopied(false);
+                }}
+                className="btn-ghost !px-3 !py-2 text-xs"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {loading && requests.length === 0 ? (
+        <p className="flex items-center gap-2 text-sm text-slate-400 bg-white/[0.03] rounded-2xl border border-white/5 p-6 justify-center">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          Хүсэлтүүдийг ачаалж байна…
+        </p>
+      ) : active.length === 0 ? (
+        <p className="text-sm text-slate-400 bg-white/[0.03] rounded-2xl border border-white/5 p-6 text-center">
+          Хүлээгдэж байгаа хүсэлт байхгүй.
+        </p>
+      ) : (
+        <div className="space-y-3">
+          {active.map((r) => (
+            <div key={r.id} className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="font-bold text-white">{nameFor(r.signCode)}</span>
+                    <span className={`badge border ${statusStyle[r.status]}`}>
+                      {CODE_REQUEST_STATUS_LABELS[r.status]}
+                    </span>
+                  </div>
+                  <div className="text-sm text-slate-400 mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <span className="font-mono font-bold text-gold-300">{r.signCode}</span>
+                    <span className="tabular-nums">{formatShortDateTime(r.createdAt)}</span>
+                    {r.status === 'issued' && r.expiresAt && (
+                      <span className="text-xs text-skyx-300">
+                        Хүчинтэй: {formatShortDateTime(r.expiresAt)} хүртэл · {r.attempts} оролдлого
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void create(r)}
+                  className="btn-gold !px-3.5 !py-2 text-xs"
+                  disabled={busyId === r.id}
+                >
+                  {busyId === r.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
+                  {r.status === 'issued' ? 'Дахин үүсгэх' : 'Код үүсгэх'}
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {history.length > 0 && (
+        <div className="mt-5 border-t border-white/5 pt-4">
+          <p className="text-xs font-semibold text-slate-500 mb-2">Түүх</p>
+          <div className="space-y-1.5">
+            {history.map((r) => (
+              <div key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+                <span className="font-mono">{r.signCode}</span>
+                <span className={`badge border ${statusStyle[r.status]}`}>{CODE_REQUEST_STATUS_LABELS[r.status]}</span>
+                <span className="tabular-nums">{formatShortDateTime(r.createdAt)}</span>
+                {r.status === 'expired' && r.attempts >= ONE_TIME_CODE_MAX_ATTEMPTS && (
+                  <span>буруу оролдлого: {r.attempts}</span>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
       )}
     </div>
   );
